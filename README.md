@@ -18,6 +18,7 @@ SyncGit is a community plugin that keeps your Obsidian vault synchronized across
 - **Automatic and manual sync** via ribbon icon or command palette
 - **Three-way conflict resolution** with context (file sizes, line counts, timestamps)
 - **Offline-aware** — background sync is skipped silently when offline
+- **Mobile resume sync** — returning to the foreground runs a sync, so a phone stays current even though iOS and Android pause background timers (on by default, 30-second debounce)
 - **Secure token storage** — Personal Access Token stored in browser `localStorage`, never written to `data.json`
 - **Smart delta hashing** — unmodified files are skipped using metadata timestamps
 - **Binary-safe uploads** — images, audio, video and other binary files are transferred byte for byte, never re-encoded
@@ -127,7 +128,7 @@ GitHub Actions will automatically build production assets (`main.js`, `manifest.
 Thanks to everyone who has reported a problem or sent a fix:
 
 - [@Morgulisan](https://github.com/Morgulisan) — reported and fixed 12 data-loss and correctness issues across releases 1.3.0, 1.4.0 and 1.5.0 (pull requests #14–#21 and #27–#30), each with a regression test that fails without it.
-- [@changstudio](https://github.com/changstudio) — fixed the empty folders left behind when a folder is renamed on another device, with a folder-modelling test harness and 7 regression tests (pull request #32, released in 1.6.0).
+- [@changstudio](https://github.com/changstudio) — fixed the empty folders left behind when a folder is renamed on another device, with a folder-modelling test harness and 7 regression tests (pull request #32, released in 1.6.0), and added sync-on-resume for mobile, where a backgrounded Obsidian pauses all timers (pull request #33, released in 1.7.0).
 
 Every contribution is credited in `CHANGELOG.md` and in the GitHub release notes.
 

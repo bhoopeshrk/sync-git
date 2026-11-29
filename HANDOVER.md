@@ -1,14 +1,14 @@
-# Engineering handover - SyncGit 1.3.0 to 1.6.0 (all closed)
+# Engineering handover - SyncGit 1.3.0 to 1.7.0 (all closed)
 
 **Repository:** `bhoopeshrk/sync-git` — *Headless cross-platform GitHub sync for Obsidian*
-**Status:** Complete. **1.3.0** released 2026-11-13; **1.4.0** and **1.5.0** released 2026-11-18 (1.5.0 ships the follow-ups in section 5 and the per-repository state); **1.6.0** released 2026-11-24 (section 8).
-**Scope:** 12 issues (`#6`–`#13`, `#23`–`#26`), 13 pull requests (`#14`–`#21`, `#27`–`#30`, `#32`), two integration PRs (`#22`, and the four-way merge of `#27`–`#30`), plus one follow-up PR (`#31`) closing the items in section 5.
-**Reported and fixed by:** @Morgulisan (GitHub id 12633471) for issues `#6`–`#13` and `#23`–`#26`, together with a fix for each; @changstudio (GitHub id 115962957) for the empty-folder fix in `#32`.
+**Status:** Complete. **1.3.0** released 2026-11-13; **1.4.0** and **1.5.0** released 2026-11-18 (1.5.0 ships the follow-ups in section 5 and the per-repository state); **1.6.0** released 2026-11-24 (section 8); **1.7.0** released 2026-11-29 (section 9).
+**Scope:** 12 issues (`#6`–`#13`, `#23`–`#26`), 14 pull requests (`#14`–`#21`, `#27`–`#30`, `#32`, `#33`), two integration PRs (`#22`, and the four-way merge of `#27`–`#30`), plus one follow-up PR (`#31`) closing the items in section 5.
+**Reported and fixed by:** @Morgulisan (GitHub id 12633471) for issues `#6`–`#13` and `#23`–`#26`, together with a fix for each; @changstudio (GitHub id 115962957) for the empty-folder fix in `#32` and the mobile resume sync in `#33`.
 
 > Sections 1–6 are the record of the **1.3.0** release, section 7 the second
-> batch (**1.4.0**), and section 8 the third contribution (**1.6.0**). Together
-> they record *what was decided*, *what was verified* and *what is still open*
-> — not a task list.
+> batch (**1.4.0**), section 8 the third contribution (**1.6.0**) and section 9
+> the fourth (**1.7.0**). Together they record *what was decided*, *what was
+> verified* and *what is still open* — not a task list.
 
 ---
 
@@ -135,6 +135,7 @@ things in it did not match reality and have since been corrected:
 | Malformed commit subject | maintainer | The commit that fixes issue `#13` has the subject `\` instead of a real message. Fixing it needs a history rewrite, so it was left alone. Cosmetic only |
 | Folder-removal race (1.6.0) | backlog | Between `adapter.list` reporting a folder empty and `trashFile`/`rmdir` acting on it, an externally created file would be trashed with it (`rmdir` throws and keeps it; `trashFile` moves it to the user's trash — recoverable). Microseconds wide, needs a concurrent writer during sync; the folder-level analogue of the file-level re-checks from #30 |
 | Empty-folder fix untested on a device (1.6.0) | user | Verified only in the offline harness; the contributor disclosed this in the PR. Worth one manual folder rename on a real vault before trusting it fully |
+| Resume sync untested on a device (1.7.0) | user | The 9 tests use a fake `document`; the whole feature rests on Obsidian mobile's webview actually firing `visibilitychange` on resume, which only a phone can answer. Worth one manual background/foreground check on iOS or Android |
 
 **Resolved by PR `#31` (2026-11-18):** the four 1.4.0 backlog items below are all
 closed — the un-ignore path now has tests, raced deletes are reported through
@@ -244,3 +245,46 @@ Code, disclosed in the PR body.
 - **Two follow-ups recorded in section 5** rather than blocking the merge: the
   folder-removal TOCTOU window, and the contributor's own disclosure that the
   fix has not been run on a real device yet.
+
+---
+
+## 9. Fourth contribution - released as 1.7.0
+
+PR [`#33`](https://github.com/bhoopeshrk/sync-git/pull/33) by **@changstudio**
+(GitHub id 115962957), opened 2026-11-27 and merged 2026-11-29 as `9211b2d`.
+Their second contribution, and the first to target mobile behaviour directly.
+Generated with Claude Code, disclosed in the PR body.
+
+### 9.1 Outcome
+
+| Change | Regression test | Status |
+| :--- | :--- | :--- |
+| A new setting, **Sync when Obsidian returns** (`syncOnResume`, default on), registers a `visibilitychange` listener that runs a sync when the app becomes visible again — skipping if the last sync finished under 30 seconds ago, and independent of the periodic schedule like the startup sync. On iOS and Android a backgrounded Obsidian pauses timers, so neither the interval nor the startup sync runs on resume and a phone previously only caught up on a fresh launch or a manual sync | `tests/runtime-resume.test.cjs` (9 tests) | Merged, released |
+
+### 9.2 Decisions and verification
+
+- **Teeth re-derived independently:** with `src/` reverted to `c412148`, exactly
+  the 9 new tests fail and the 148 pre-existing ones pass — matching the stated
+  `pass 0 · fail 9` split, with no pre-existing test regressing.
+- **Existing tests not weakened:** no existing `.test.cjs` was modified. All 148
+  pre-existing tests pass against the new harness *even with the base `src/`*,
+  which is stronger evidence than passing with the fix in place: it shows the
+  harness change altered nothing for them.
+- **The harness change was reviewed as production code** — strictly additive:
+  the `Plugin` stub gains a no-op `registerDomEvent` (which Obsidian's real
+  `Plugin` has) and the runtime context gains `document`, exactly what the
+  existing `onload` test needs once the listener is registered.
+- **Guards checked against the code, not the PR body:** `handleVisibilityChange`
+  consults `state`, the setting, `canSync()` and the 30 s gap before calling
+  `triggerSync(true)`, which still owns the in-progress, offline and
+  setup-state guards; `lastSyncTime` is stamped after `runSync` resolves, so the
+  "finished under 30 seconds" wording is accurate; neither `autoSyncEnabled` nor
+  `syncFrequencyMinutes` is consulted, mirroring the startup sync; and a fresh
+  launch cannot double-sync because `visibilitychange` never fires on load.
+- **Combined result:** 157 tests, `tsc` and `eslint` clean, merged tree
+  byte-identical to the tested tree (`e6dee56f…`), CI run 69 green on the merge
+  commit. CI ran without approval this time — the contributor's first workflow
+  run had already been approved in section 8.
+- **One follow-up recorded in section 5** rather than blocking the merge: the
+  tests use a fake `document`, so whether Obsidian mobile's webview really
+  fires `visibilitychange` on resume is still unconfirmed on a device.
