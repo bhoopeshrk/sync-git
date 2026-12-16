@@ -5,6 +5,25 @@ All notable changes to SyncGit are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+
+- **Additional paths to sync.** A new setting under **Advanced** accepts
+  literal vault paths that should sync even though they are hidden or inside
+  the Obsidian configuration folder. This makes it possible to share one
+  community plugin's settings without syncing the whole configuration folder.
+  Entries are per device, work in both directions, and are overridden by
+  `.obsidian-sync-ignore` patterns and `.trash`. Included plugin `data.json`
+  files may contain credentials and will be uploaded to the repository.
+
+### Changed
+
+- Folders whose name starts with `.` are now excluded by default, matching the
+  existing exclusion of the Obsidian configuration folder. Root dotfiles such
+  as `.gitignore` still sync. Use **Additional paths to sync** to opt a hidden
+  folder back in.
+
 ## 1.7.0 - 2026-11-29
 
 ### Added

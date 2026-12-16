@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 import type GitHubSyncPlugin from "./main";
 import { GitHubApiClient } from "./github-api";
+import { normalizeIncludePath } from "./include-paths";
 
 export class GitHubSyncSettingTab extends PluginSettingTab {
 	private ignorePatterns: string[] = [];
@@ -242,6 +243,13 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
 							this.renderIgnorePatternsSetting(setting);
 						},
 					},
+					{
+						name: "Additional paths to sync",
+						desc: "Literal vault paths to sync even though they are hidden or inside the Obsidian configuration folder. Ignored patterns and .trash still win. Included plugin data files may contain tokens and will be uploaded to your repository.",
+						render: (setting: Setting) => {
+							this.renderIncludePathsSetting(setting);
+						},
+					},
 				],
 			},
 		];
@@ -466,6 +474,69 @@ export class GitHubSyncSettingTab extends PluginSettingTab {
 					await this.saveIgnorePatterns();
 					containerEl.empty();
 					this.renderIgnorePatterns(containerEl);
+				}
+			})();
+		});
+	}
+
+	// ─── Additional Sync Paths ───────────────────────────────
+
+	private renderIncludePathsSetting(setting: Setting): void {
+		setting.settingEl.empty();
+		const container = setting.settingEl.createDiv({ cls: "ghs-ignore-container" });
+		this.renderIncludePaths(container);
+	}
+
+	private renderIncludePaths(containerEl: HTMLElement): void {
+		const paths = this.plugin.settings.syncIncludePaths;
+		const listDiv = containerEl.createDiv({ cls: "ghs-tag-container" });
+
+		if (paths.length === 0) {
+			listDiv.createDiv({
+				text: "No additional paths configured.",
+				cls: "ghs-ignore-empty",
+			});
+		} else {
+			for (const path of paths) {
+				const tag = listDiv.createDiv({ cls: "ghs-tag" });
+				tag.createSpan({ text: path, cls: "ghs-tag-label" });
+				const removeBtn = tag.createSpan({ cls: "ghs-tag-remove" });
+				setIcon(removeBtn, "x");
+				removeBtn.addEventListener("click", (e) => {
+					e.preventDefault();
+					void (async () => {
+						this.plugin.settings.syncIncludePaths =
+							this.plugin.settings.syncIncludePaths.filter((p) => p !== path);
+						await this.plugin.saveSettings(true);
+						containerEl.empty();
+						this.renderIncludePaths(containerEl);
+					})();
+				});
+			}
+		}
+
+		const addDiv = containerEl.createDiv({ cls: "ghs-ignore-input-row" });
+		const addInput = addDiv.createEl("input", {
+			type: "text",
+			cls: "ghs-ignore-input",
+			attr: { placeholder: `${this.app.vault.configDir}/plugins/example-plugin` },
+		});
+		const addBtn = addDiv.createEl("button", { cls: "mod-cta" });
+		setIcon(addBtn, "plus");
+		addBtn.createSpan({ text: " Add" });
+		addBtn.addEventListener("click", () => {
+			void (async () => {
+				const value = normalizeIncludePath(addInput.value);
+				if (!value) {
+					addInput.addClass("ghs-input-invalid");
+					return;
+				}
+				addInput.removeClass("ghs-input-invalid");
+				if (!this.plugin.settings.syncIncludePaths.includes(value)) {
+					this.plugin.settings.syncIncludePaths.push(value);
+					await this.plugin.saveSettings(true);
+					containerEl.empty();
+					this.renderIncludePaths(containerEl);
 				}
 			})();
 		});

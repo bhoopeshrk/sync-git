@@ -92,6 +92,7 @@ Best for users who prefer strict, repo-scoped permissions or corporate security 
 | **Device hostname** | Identifier for this machine in commit logs (e.g. `MacBook-Pro`, `Work-iPad`). Defaults to `Desktop`, `iOS`, or `Android`. |
 | **GitHub API URL** | Base API URL (default: `https://api.github.com`). Set a custom URL when using self-hosted GitHub Enterprise instances. |
 | **Ignored patterns** | Interactive tag list of path patterns excluded from sync. |
+| **Additional paths to sync** | Interactive tag list of literal files or folders that sync even though they are hidden or inside the Obsidian configuration folder. |
 
 ---
 
@@ -139,6 +140,44 @@ Patterns are persisted in `<Vault>/.obsidian/.obsidian-sync-ignore`. You can als
 # Exclude specific workspace state
 .obsidian/workspace.json
 ```
+
+---
+
+## Additional paths to sync
+
+Hidden folders and everything inside the Obsidian configuration folder are
+excluded by default. **Additional paths to sync** lets you opt specific literal
+files or folders back in, typically one community plugin's settings folder:
+
+```text
+.obsidian/plugins/templater
+.obsidian/plugins/quickadd/data.json
+.snippets
+```
+
+- A folder entry syncs that folder and everything below it.
+- An entry can be a file or a folder.
+- Paths are vault-relative and literal. Globs such as `*` are not supported.
+- The list is stored in this device's plugin settings, so each device opts in
+  independently.
+- The setting works in both directions: included files are uploaded,
+  downloaded and deleted exactly like normal files.
+
+### Precedence
+
+An include overrides only the built-in exclusion of hidden paths and the
+Obsidian configuration folder. It does **not** override:
+
+- `.obsidian-sync-ignore` patterns.
+- Obsidian's `.trash` folder.
+
+If an included path matches an ignore rule, the ignore rule wins.
+
+### Security warning
+
+Including a plugin folder can upload its `data.json`, which may contain API
+keys, tokens or other credentials. Only include folders whose contents you are
+comfortable storing in your GitHub repository.
 
 ---
 

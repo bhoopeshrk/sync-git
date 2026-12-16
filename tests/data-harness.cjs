@@ -50,9 +50,11 @@ function load(name) {
 					? load('types')
 					: id === './conflict-modal'
 						? { ConflictModal }
-						: (() => {
-								throw Error('Unexpected import ' + id);
-							})();
+						: id === './include-paths'
+							? load('include-paths')
+							: (() => {
+									throw Error('Unexpected import ' + id);
+								})();
 	vm.runInNewContext(
 		code,
 		{
@@ -156,7 +158,17 @@ async function setup({
 		read: async () => ignoreRules,
 		list: async (dir) => children(dir),
 		exists: async (p) => disk.has(p) || folders.has(p),
-		stat: async (p) => (disk.has(p) ? { ...disk.get(p).stat, type: 'file' } : null),
+		stat: async (p) =>
+			disk.has(p)
+				? { ...disk.get(p).stat, type: 'file' }
+				: folders.has(p)
+					? { type: 'folder' }
+					: null,
+		mkdir: async (p) => {
+			addParents(p);
+			folders.add(p);
+			log.push(['mkdir', p]);
+		},
 		readBinary: async (p) => {
 			if (readFails.includes(p)) throw Error('synthetic read error');
 			if (recheckShouldFail(p))

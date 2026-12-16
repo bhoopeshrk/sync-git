@@ -65,6 +65,8 @@ export interface GitHubSyncSettings {
   githubApiUrl: string;
   lastSyncTime: number;
   syncLog: SyncLogEntry[];
+  /** Literal vault paths that sync even when hidden or inside `.obsidian`. */
+  syncIncludePaths: string[];
 }
 
 export const DEFAULT_SETTINGS: GitHubSyncSettings = {
@@ -86,4 +88,5 @@ export const DEFAULT_SETTINGS: GitHubSyncSettings = {
   githubApiUrl: 'https://api.github.com',
   lastSyncTime: 0,
   syncLog: [],
+  syncIncludePaths: [],
 };

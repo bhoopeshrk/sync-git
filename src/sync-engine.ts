@@ -16,6 +16,13 @@ import {
 	getMoment,
 } from './utils';
 import { ConflictModal } from './conflict-modal';
+import {
+	collectIncludedFiles,
+	createIncludeMatcher,
+	isHiddenParentPath,
+	isHiddenVaultPath,
+	normalizeIncludePath,
+} from './include-paths';
 
 /**
  * How many repositories keep their comparison base in the settings. The
@@ -40,6 +47,8 @@ export interface SyncResult {
 
 export class SyncEngine {
 	private ignoreRegexes: RegExp[] = [];
+	private includeMatcher: (path: string) => boolean = () => false;
+	private includePaths: string[] = [];
 
 	constructor(
 		private app: App,
@@ -116,15 +125,22 @@ export class SyncEngine {
 
 	private isIgnored(path: string): boolean {
 		const normPath = normalizeFilePath(path);
-		const configDir = this.app.vault.configDir;
 		// `.trash` is Obsidian's trash folder: exclude it only when it is a whole
 		// path segment, so that files such as `ideas.trash.md` still sync.
 		const isTrash = normPath.split('/').includes('.trash');
-		if (normPath.startsWith(`${configDir}/`) || isTrash) return true;
+		if (isTrash) return true;
 
 		for (const regex of this.ignoreRegexes) {
 			if (regex.test(normPath)) return true;
 		}
+
+		// Explicit includes override the hidden/config-directory exclusion only.
+		// Ignore rules and `.trash` above still win.
+		const hiddenParent = isHiddenParentPath(
+			normPath,
+			this.app.vault.configDir,
+		);
+		if (hiddenParent && !this.includeMatcher(normPath)) return true;
 		return false;
 	}
 
@@ -148,6 +164,10 @@ export class SyncEngine {
 		force = false,
 	): Promise<SyncResult> {
 		this.ignoreRegexes = await this.loadIgnoreFile();
+		this.includePaths = (this.settings.syncIncludePaths || [])
+			.map((path) => normalizeIncludePath(path))
+			.filter((path): path is string => path !== null);
+		this.includeMatcher = createIncludeMatcher(this.includePaths);
 		const startTime = Date.now();
 		let retries = 3;
 		while (retries > 0) {
@@ -262,6 +282,16 @@ export class SyncEngine {
 					localFileMap.set(normPath, file);
 				}
 
+				const includedScan = await collectIncludedFiles(
+					this.app,
+					this.includePaths,
+					(path) => this.isIgnored(path),
+				);
+				for (const item of includedScan.unreadable) {
+					unreadablePaths.add(item.path);
+					unreadableFiles.push(item);
+				}
+
 				if (
 					!this.settings.localHashCache ||
 					force ||
@@ -275,8 +305,25 @@ export class SyncEngine {
 					this.settings.localHashCacheVersion = LOCAL_HASH_CACHE_VERSION;
 				}
 
-				for (const [normPath, file] of localFileMap.entries()) {
-					if (file.stat.size > 25 * 1024 * 1024) {
+				const localStats = new Map<
+					string,
+					{ size: number; mtime: number }
+				>();
+				for (const [path, file] of localFileMap) {
+					localStats.set(path, {
+						size: file.stat.size,
+						mtime: file.stat.mtime,
+					});
+				}
+				for (const [path, stat] of includedScan.files) {
+					localStats.set(path, {
+						size: stat.size,
+						mtime: stat.mtime,
+					});
+				}
+
+				for (const [normPath, stat] of localStats) {
+					if (stat.size > 25 * 1024 * 1024) {
 						skippedFiles.push(normPath);
 						skippedPaths.add(normPath);
 						continue;
@@ -284,36 +331,64 @@ export class SyncEngine {
 					const cache = !force
 						? this.settings.localHashCache[normPath]
 						: undefined;
-					const mtime = file.stat.mtime;
-					const size = file.stat.size;
 
-					if (cache && cache.mtime === mtime && cache.size === size) {
+					if (
+						cache &&
+						cache.mtime === stat.mtime &&
+						cache.size === stat.size
+					) {
 						localHashes.set(normPath, cache.sha);
-					} else {
-						let buffer = await this.app.vault.readBinary(file);
-						if (isTextFile(normPath)) {
-							buffer = normalizeTextBuffer(buffer);
-						}
-						const sha = await calculateGitSha(buffer);
-						localHashes.set(normPath, sha);
-						this.settings.localHashCache[normPath] = {
-							mtime,
-							size,
-							sha,
-						};
+						continue;
 					}
+
+					const file = localFileMap.get(normPath);
+					let buffer: ArrayBuffer;
+					try {
+						buffer = file
+							? await this.app.vault.readBinary(file)
+							: await this.app.vault.adapter.readBinary(normPath);
+					} catch (error: unknown) {
+						if (file) throw error;
+						// Fail closed for included files: keep the previous state
+						// and let the next sync retry.
+						const reason =
+							error instanceof Error
+								? error.message
+								: String(error);
+						unreadablePaths.add(normPath);
+						unreadableFiles.push({ path: normPath, reason });
+						continue;
+					}
+					if (isTextFile(normPath)) {
+						buffer = normalizeTextBuffer(buffer);
+					}
+					const sha = await calculateGitSha(buffer);
+					localHashes.set(normPath, sha);
+					this.settings.localHashCache[normPath] = {
+						mtime: stat.mtime,
+						size: stat.size,
+						sha,
+					};
 				}
 
 				// Check and hash unindexed candidates (e.g. root dotfiles like .gitignore, .gitattributes)
 				const unindexedCandidates = new Set<string>();
 				for (const path of remoteFiles.keys()) {
-					if (!localFileMap.has(path) && !this.isIgnored(path)) {
+					if (
+						!localFileMap.has(path) &&
+						!includedScan.files.has(path) &&
+						!this.isIgnored(path)
+					) {
 						unindexedCandidates.add(path);
 					}
 				}
 				for (const path of Object.keys(this.settings.lastSyncState)) {
 					const normPath = normalizeFilePath(path);
-					if (!localFileMap.has(normPath) && !this.isIgnored(normPath)) {
+					if (
+						!localFileMap.has(normPath) &&
+						!includedScan.files.has(normPath) &&
+						!this.isIgnored(normPath)
+					) {
 						unindexedCandidates.add(normPath);
 					}
 				}
@@ -392,6 +467,7 @@ export class SyncEngine {
 
 				const allLocalPaths = new Set([
 					...localFileMap.keys(),
+					...includedScan.files.keys(),
 					...unindexedCandidates,
 				]);
 				for (const path of Object.keys(this.settings.localHashCache)) {
@@ -446,11 +522,23 @@ export class SyncEngine {
 					...Object.keys(this.settings.lastSyncState),
 				]);
 
+				// A folder that could not be listed hides everything below it.
+				// Those paths must be left untouched, exactly like an unreadable
+				// file, so a failed walk can never look like a local deletion.
+				const isUnderUnreadable = (path: string): boolean => {
+					for (const root of unreadablePaths) {
+						if (path === root || path.startsWith(`${root}/`)) {
+							return true;
+						}
+					}
+					return false;
+				};
+
 				for (const path of allPaths) {
 					// A file that was skipped (too large) or could not be read must
 					// never be acted on: treating it as absent would delete it from
 					// the remote and from every other device.
-					if (skippedPaths.has(path) || unreadablePaths.has(path)) {
+					if (skippedPaths.has(path) || isUnderUnreadable(path)) {
 						continue;
 					}
 					const localFile = localFileMap.get(path);
@@ -687,6 +775,10 @@ export class SyncEngine {
 								await this.app.vault.adapter.exists(
 									normalizedPath,
 								);
+							const hiddenPath = isHiddenVaultPath(
+								normalizedPath,
+								this.app.vault.configDir,
+							);
 							if (fileExistsOnDisk) {
 								await this.app.vault.adapter.writeBinary(
 									normalizedPath,
@@ -700,27 +792,36 @@ export class SyncEngine {
 										folders.join('/'),
 									);
 								}
-								try {
-									await this.app.vault.createBinary(
+								if (hiddenPath) {
+									// The vault index does not manage hidden
+									// folders, so write through the adapter.
+									await this.app.vault.adapter.writeBinary(
 										normalizedPath,
 										buffer,
 									);
-								} catch (err: unknown) {
-									const errMsg =
-										err instanceof Error
-											? err.message
-											: String(err);
-									if (
-										errMsg
-											.toLowerCase()
-											.includes('already exists')
-									) {
-										await this.app.vault.adapter.writeBinary(
+								} else {
+									try {
+										await this.app.vault.createBinary(
 											normalizedPath,
 											buffer,
 										);
-									} else {
-										throw err;
+									} catch (err: unknown) {
+										const errMsg =
+											err instanceof Error
+												? err.message
+												: String(err);
+										if (
+											errMsg
+												.toLowerCase()
+												.includes('already exists')
+										) {
+											await this.app.vault.adapter.writeBinary(
+												normalizedPath,
+												buffer,
+											);
+										} else {
+											throw err;
+										}
 									}
 								}
 							}
@@ -1088,10 +1189,22 @@ export class SyncEngine {
 				? true
 				: await this.app.vault.adapter.exists(normalized);
 			if (!abstractFile && !existsOnDisk) {
-				try {
-					await this.app.vault.createFolder(normalized);
-				} catch {
-					// Ignore error if it was created concurrently
+				if (isHiddenVaultPath(normalized, this.app.vault.configDir)) {
+					try {
+						await this.app.vault.adapter.mkdir(normalized);
+					} catch {
+						// Ignore error if it was created concurrently.
+					}
+				} else {
+					try {
+						await this.app.vault.createFolder(normalized);
+					} catch {
+						try {
+							await this.app.vault.adapter.mkdir(normalized);
+						} catch {
+							// Ignore error if it was created concurrently.
+						}
+					}
 				}
 			}
 		}

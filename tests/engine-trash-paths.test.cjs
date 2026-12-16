@@ -19,6 +19,40 @@ function engine() {
 			if (name === './utils')
 				return { normalizeFilePath: (path) => path.replace(/\\/g, '/').normalize('NFC') };
 			if (name === './types') return { LOCAL_HASH_CACHE_VERSION: 1 };
+			if (name === './include-paths')
+				return {
+					collectIncludedFiles: async () => ({
+						files: new Map(),
+						unreadable: [],
+					}),
+					createIncludeMatcher: () => () => false,
+					isHiddenParentPath: (path, configDir) => {
+						const normalized = path.replace(/\\/g, '/');
+						const dir = configDir.replace(/\\/g, '/');
+						if (
+							normalized === dir ||
+							normalized.startsWith(dir + '/')
+						)
+							return true;
+						const parts = normalized.split('/');
+						return parts
+							.slice(0, -1)
+							.some((part) => part.startsWith('.'));
+					},
+					isHiddenVaultPath: (path, configDir) => {
+						const normalized = path.replace(/\\/g, '/');
+						const dir = configDir.replace(/\\/g, '/');
+						if (
+							normalized === dir ||
+							normalized.startsWith(dir + '/')
+						)
+							return true;
+						return normalized
+							.split('/')
+							.some((part) => part.startsWith('.'));
+					},
+					normalizeIncludePath: (path) => path,
+				};
 			if (['obsidian', './github-api', './conflict-modal'].includes(name)) return {};
 			throw new Error('Unexpected import: ' + name);
 		},
@@ -30,6 +64,10 @@ for (const path of [
 	'folder/.trash/note.md',
 	'.trash',
 	'.obsidian/plugins/plugin/main.js',
+	// Hidden folders are excluded by default, even when the name only starts
+	// with `.trash`.
+	'.trash-backup/note.md',
+	'.trashed/note.md',
 ]) {
 	test('still ignores protected path ' + path, () =>
 		assert.equal(engine().isIgnored(path), true),
@@ -39,12 +77,10 @@ for (const path of [
 	'notes.trash.md',
 	'notes/.trashcan.md',
 	'folder.trash/note.md',
-	'.trash-backup/note.md',
 	'note.md',
 	'notes/trash.md',
 	'notes/.trash.md',
 	'trash/note.md',
-	'.trashed/note.md',
 ]) {
 	test('does not ignore ordinary path ' + path, () =>
 		assert.equal(engine().isIgnored(path), false),

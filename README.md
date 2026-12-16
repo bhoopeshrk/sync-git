@@ -25,6 +25,7 @@ SyncGit is a community plugin that keeps your Obsidian vault synchronized across
 - **Safe by default** — a file that cannot be read is left untouched instead of being deleted from the repository
 - **Edit-safe downloads** — a note edited while a sync is running is never overwritten; the edit is kept and reported as an unresolved conflict
 - **Ignore rules in both directions** — ignored paths are excluded from upload, download and deletion on the remote side too
+- **Opt-in excluded paths** — sync selected literal files or folders that are hidden or inside the Obsidian configuration folder, such as one plugin's settings, while everything else stays excluded
 - **No leftover empty folders** — a folder emptied by a sync (renamed or deleted on another device) is removed with it, following your trash setting
 - **Large file protection** — files exceeding 25 MB are automatically skipped
 - **Concurrent edit retries** — automatic retry up to 3 times on race conditions
@@ -81,6 +82,7 @@ No analytics, telemetry, or tracking data is collected or transmitted. Vault con
 ## Privacy and security
 
 - Your **Personal Access Token** is stored only in browser `localStorage` — it is never written into your vault folder or committed to any repository.
+- **Additional sync paths are an explicit opt-in.** Files you include, including plugin `data.json` files under the Obsidian configuration folder, are uploaded to your repository. Some plugins store API keys or tokens there. Check a file before including its folder.
 - **Vault file contents** are only ever uploaded to the GitHub repository you configure. They are never sent to any third-party service.
 - **Base64 encoding/decoding (`btoa`/`atob`)**: Runtime Base64 conversions are used strictly for communicating with GitHub's Git Blobs REST API (`POST /git/blobs` to upload file bytes and `GET /git/blobs/:sha` to decode downloaded file bytes). No executable code, tokens, URLs, or scripts are obfuscated or dynamically evaluated at runtime.
 - The plugin operates entirely offline when no sync is triggered.
